@@ -1,0 +1,28 @@
+# 读心裁判所。应用只认本机地址，门口负责改写 Host 与 Origin。
+duxin.onehtmlapp.com {
+	encode zstd gzip
+
+	request_body {
+		max_size 28MB
+	}
+
+	@denied {
+		header Origin *
+		not header Origin https://duxin.onehtmlapp.com
+	}
+	respond @denied 403
+
+	reverse_proxy 127.0.0.1:3120 {
+		header_up Host 127.0.0.1:3120
+		header_up Origin http://127.0.0.1:3120
+		flush_interval -1
+	}
+
+	log {
+		output file /var/log/caddy/duxin.log {
+			roll_size 20MiB
+			roll_keep 5
+		}
+		format json
+	}
+}

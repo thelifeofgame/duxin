@@ -22,6 +22,16 @@ const read = (key, fallback) => {
     return fallback
   }
 }
+const clientId = () => {
+  let id = read('user', '')
+  if (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id)) {
+    id = crypto.randomUUID().replace(/-/g, '')
+    save('user', id)
+  }
+  return id
+}
+let pickedMaster = 'sonnet'
+let payTimer = 0
 const isDark = () => document.documentElement.classList.contains('dark')
 function skin(dark) {
   document.documentElement.classList.toggle('dark', dark)
@@ -54,12 +64,13 @@ $('archive').onclick = () => {
   document.querySelectorAll('.hist').forEach((b) => (b.onclick = () => go(b.dataset.path)))
 }
 async function request(url, body) {
-  const res = await fetch(
-    appPath(url),
-    body
-      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
-      : {},
-  )
+  const headers = { 'X-Duxin-User': clientId() }
+  if (body) headers['Content-Type'] = 'application/json'
+  const res = await fetch(appPath(url), {
+    method: body ? 'POST' : 'GET',
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+  })
   const data = await res.json()
   if (!res.ok) throw Object.assign(new Error(data.message), data)
   return data
@@ -67,36 +78,51 @@ async function request(url, body) {
 function mode(label) {
   $('mode').textContent = label === 'live' ? '真实模型' : '演示模式'
 }
+function tier(master) {
+  return health?.tiers?.[master] || { daily_limit: health?.daily_limit, remaining: health?.remaining }
+}
 function quota() {
   if (!$('quota')) return
+  const row = tier(pickedMaster)
   $('quota').innerHTML = health.unlocked
     ? '今日已解锁'
-    : `<span>今日免费 <b>${health.remaining} / ${health.daily_limit}</b></span><button id="unlock">${icon('key', 14)}兑换码解锁</button>`
-  if ($('unlock')) $('unlock').onclick = unlock
+    : `<span>${esc(masters[pickedMaster] || '')}今日免费 <b>${row.remaining} / ${row.daily_limit}</b></span>`
 }
-function unlock() {
+function paywall() {
+  clearTimeout(payTimer)
   modal(
-    '兑换码解锁',
-    `<form class="stack" id="redeem"><p>解锁后这台服务今天不限次，零点重置。三段试玩一直免费。</p>
-    <input type="password" id="code" autocomplete="off" required placeholder="输入兑换码" aria-label="兑换码">
-    <button class="primary">确认兑换</button></form>`,
+    '今日次数已用完',
+    `<div class="stack" id="pay"><p>今天的免费次数用完了。微信扫码支付 9.9 元后可以继续。</p>
+    <img src="${appPath('/pay.jpg')}" alt="微信支付 9.9 元"></div>`,
   )
-  $('redeem').onsubmit = async (e) => {
-    e.preventDefault()
-    try {
-      Object.assign(health, await request('/api/unlock', { code: $('code').value.trim() }))
-      $('code').value = ''
-      $('sheet').close()
-      quota()
-      toast('今天已解锁')
-    } catch (err) {
-      toast(err.message)
+  payTimer = setTimeout(() => {
+    const box = $('pay')
+    if (!box || !$('sheet').open) return
+    box.insertAdjacentHTML('beforeend', '<button class="primary" id="paid">我已付款，刷新状态</button>')
+    $('paid').onclick = async () => {
+      const btn = $('paid')
+      if (!btn || btn.disabled) return
+      btn.disabled = true
+      try {
+        const next = await request('/api/quota/refresh', {})
+        Object.assign(health, next)
+        if (next.reset) {
+          $('sheet').close()
+          quota()
+          toast('次数已恢复')
+        } else toast('正在核对付款')
+      } catch (err) {
+        toast(err.message)
+      } finally {
+        if ($('paid')) $('paid').disabled = false
+      }
     }
-  }
+  }, 3000)
 }
 const sideButtons = `<div class="grid2 side" id="side"><button aria-pressed="true"><i class="bubbles"></i>我方在右</button><button aria-pressed="false"><i class="bubbles"></i>我方在左</button></div>`
 function home() {
   let master = 'sonnet'
+  pickedMaster = master
   const labels = ['有戏吗', '谁理亏', '靠谱吗', '谁背锅'],
     colors = ['#ff806b', '#ffd969', '#ceef7d', '#a8c9ff']
   $('page').innerHTML =
@@ -151,6 +177,8 @@ function home() {
   })
   onTabs('master', (i) => {
     master = Object.keys(masters)[i]
+    pickedMaster = master
+    quota()
   })
   onTabs('method', (i) => {
     text = !!i
@@ -188,7 +216,7 @@ function home() {
   $('submit').onclick = () => {
     if (text && !raw.value.trim()) return toast('先粘贴聊天内容，或选一组试玩')
     if (!text && !images()?.length) return toast('先选截图，等小图出来再点')
-    if (!example && !health.unlocked && !health.remaining) return unlock()
+    if (!example && !health.unlocked && !tier(master).remaining) return paywall()
     trial(
       '/api/analyze',
       {
@@ -210,6 +238,7 @@ function home() {
 }
 
 function challenge(c) {
+  pickedMaster = c.master
   const input = library.cases.find((x) => x.case_id === c.demo_case_id)?.demo_appeal_input
   const sample = input && {
     rebuttal_text: input.rebuttal_text.replace(/^法官/, ''),
@@ -227,10 +256,12 @@ function challenge(c) {
     <div><b>补充截图（选填）</b><div id="upload"></div></div>
     <div id="appealSide" hidden>新图里，一审的「我方」在哪边？${sideButtons}</div>
     <small>${c.is_demo ? '演示不调用模型' : masters[c.master] + ' · 补充内容会发给模型'} · 每段聊天只能二审一次</small>
+    <button class="secondary" id="tryToo">我也来测测</button>
     <button class="primary red" id="review">提交二审，看看能不能翻盘</button></section><div id="quota" class="quota"></div>`
   let role = 'defendant',
     side = 'left'
   $('back').onclick = () => go(casePath(c.case_id))
+  $('tryToo').onclick = () => go('/')
   onTabs('roles', (i) => {
     role = ['defendant', 'plaintiff', 'jury'][i]
     $('side').children[i === 0 ? 1 : 0].click()
@@ -253,7 +284,6 @@ function challenge(c) {
     const text = $('reason').value.trim()
     if (text.length < 20) return toast('请写下至少 20 字的理由')
     if (!images()) return toast('请等截图处理完成')
-    if (!c.demo_case_id && !health.unlocked && !health.remaining) return unlock()
     trial(
       '/api/cases/' + c.case_id + '/appeal',
       {
@@ -277,7 +307,7 @@ function challenge(c) {
 async function stream(url, data, receive, signal) {
   const res = await fetch(appPath(url), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'X-Duxin-User': clientId() },
     body: JSON.stringify({ ...data, stream: true }),
     signal,
   })
@@ -358,7 +388,12 @@ async function trial(url, body, first) {
   } catch (e) {
     if (controller.signal.aborted) return
     $('page').replaceChildren(...form.childNodes)
-    if (e.code === 'QUOTA_EXCEEDED') return unlock()
+    if (e.code === 'QUOTA_EXCEEDED') {
+      const key = first?.master || body.master
+      if (health.tiers?.[key]) health.tiers[key].remaining = 0
+      quota()
+      return paywall()
+    }
     modal(
       e.code === 'SAFETY' ? '已暂停评议' : '这次没有完成',
       `<div class="stack"><p>${esc(e.message)}</p>
@@ -425,10 +460,43 @@ async function route() {
       (record) => invitation(record, options, go),
     )
   } catch (err) {
+    const gone = err.code === 'NOT_FOUND'
     $('page').innerHTML =
-      `<div class="stack" style="margin-top:24px"><p>${esc(err.message)}</p><button id="return" class="primary">回首页</button></div>`
+      `<div class="stack" style="margin-top:24px"><p>${esc(err.message)}</p><button id="return" class="primary">${gone ? '我也来测测' : '回首页'}</button></div>`
     $('return').onclick = () => go('/')
   }
 }
 window.onpopstate = route
 route()
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
+let downEl = null
+let downAt = 0
+let upTimer = 0
+const releasePress = () => {
+  const el = downEl
+  if (!el) return
+  const wait = Math.max(0, 90 - (performance.now() - downAt))
+  clearTimeout(upTimer)
+  const clear = () => {
+    el.classList.remove('pressed')
+    if (downEl === el) downEl = null
+  }
+  if (wait <= 0) clear()
+  else upTimer = setTimeout(clear, wait)
+}
+document.addEventListener(
+  'pointerdown',
+  (event) => {
+    if (reduceMotion.matches) return
+    const el = event.target.closest?.('button, .file')
+    if (!el || el.disabled) return
+    clearTimeout(upTimer)
+    if (downEl && downEl !== el) downEl.classList.remove('pressed')
+    downEl = el
+    downAt = performance.now()
+    el.classList.add('pressed')
+  },
+  { passive: true },
+)
+for (const type of ['pointerup', 'pointercancel', 'pointerleave'])
+  document.addEventListener(type, releasePress, { passive: true })

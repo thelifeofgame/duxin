@@ -13,12 +13,13 @@ const cut = (s, n) =>
         .slice(0, n - 1)
         .join('') + '…'
 
-export async function poster(d, { format, night, priv, mask, challenge, aliases }) {
+export async function poster(d, { format, night, mask, challenge, aliases }) {
   await document.fonts.ready
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
   const tall = format === '9x16',
     long = format === 'long'
+  const qrSize = tall ? 112 : 128
   const paper = night ? '#141413' : '#f6f3ec',
     ink = night ? '#fff9e9' : '#141413'
   const red = night ? '#ff614e' : '#d93829',
@@ -169,37 +170,56 @@ export async function poster(d, { format, night, priv, mask, challenge, aliases 
     if (x) rect(left, y + 98, x, 13, d.split ? accent : red, 4)
     if (x > 5 && x < w - 5) rect(left + x - 2, y + 98, 4, 13, paper)
   }
+  function drawQr(url, x, y, size) {
+    const code = qrcode(0, 'Q')
+    code.addData(url)
+    code.make()
+    const n = code.getModuleCount()
+    const quiet = 4
+    const total = n + quiet * 2
+    const unit = Math.max(1, Math.floor((size * 2) / total)) / 2
+    const edge = total * unit
+    const ox = x + (size - edge) / 2
+    const oy = y + (size - edge) / 2
+    ctx.save()
+    ctx.fillStyle = '#fff'
+    ctx.strokeStyle = '#141413'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.roundRect(x, y, size, size, 8)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = '#111'
+    for (let r = 0; r < n; r++)
+      for (let c = 0; c < n; c++)
+        if (code.isDark(r, c)) ctx.fillRect(ox + (c + quiet) * unit, oy + (r + quiet) * unit, unit, unit)
+    ctx.restore()
+  }
   function footer(y) {
+    const url = challenge ? d.link : d.open || d.link
+    const room = w - qrSize - 14
     rect(left, y, w, 1.5, ink)
-    const available = w - (priv ? 94 : 0)
-    text('读心裁判所 · 趣味关系评议', left, y + 24, 15, ink, sans, 'left', available)
-    text(disclaimer, left, y + 49, 13, muted, sans, 'left', available, 500)
-    if (!priv) {
-      for (let i = 0; i < 32; i++) rect(right - 96 + i * 3, y + 14, i % 3 ? 1 : 2.5, 15, ink)
-      text(mask ? '已脱敏' : '请核对隐私', right, y + 49, 12, muted, sans, 'right')
-    } else {
-      const code = qrcode(0, 'M')
-      code.addData(d.link)
-      code.make()
-      const cells = code.getModuleCount()
-      const unit = Math.floor(174 / (cells + 8)) / 2
-      const edge = (cells + 8) * unit,
-        start = right - edge
-      rect(start, y + 5, edge, edge, '#fff')
-      for (let r = 0; r < cells; r++)
-        for (let k = 0; k < cells; k++)
-          if (code.isDark(r, k)) rect(start + (k + 4) * unit, y + 5 + (r + 4) * unit, unit, unit, '#111')
-      text(d.final ? '扫码看二审结果' : '不服？扫码说说你的版本', left, y + 73, 13, red)
-    }
+    text('读心裁判所 · 趣味关系评议', left, y + 20, 15, ink, sans, 'left', room)
+    text(disclaimer, left, y + 42, 12, muted, sans, 'left', room, 500)
+    const label = '我也来测测'
+    setFont(16, sans, 800)
+    const pillW = Math.min(room, ctx.measureText(label).width + 28)
+    const pillH = 32
+    const pillY = y + qrSize - pillH - 2
+    const hint = (mask ? '已脱敏 · ' : '请核对隐私 · ') + (challenge ? '扫码补充你的说法' : '扫码打开这份结果')
+    text(hint, left, pillY - 16, 13, red, sans, 'left', room, 650)
+    rect(left, pillY, pillW, pillH, red, 16)
+    text(label, left + pillW / 2, pillY + pillH / 2, 16, '#fff', sans, 'center', pillW - 16, 800)
+    drawQr(url, right - qrSize, y + 8, qrSize)
   }
   function cover() {
     header()
     headline(top + (tall ? 82 : 108), tall ? 187 : 222)
     const scoreY = top + (tall ? 235 : 296) + (d.final ? 36 : 0)
     bar(scoreY)
-    const bottom = (tall ? 748 : 720) - (priv ? 100 : 79)
+    const bottom = (tall ? 748 : 720) - (qrSize + 36)
     const q = challenge ? '你还记得哪段？也贴出来看看。' : d.quotes[0]
-    const size = tall ? 25 : 29
+    let size = tall ? 25 : 29
     const chars = Array.from(cut(q, 28))
     const clauses = q.match(/^(.{5,15}?[，：。！？、])(.{5,15})$/)
     const rows =
@@ -213,6 +233,7 @@ export async function poster(d, { format, night, priv, mask, challenge, aliases 
             ]
     const start = scoreY + 111
     const space = bottom - start
+    if (size * 1.3 * rows.length > space - 8) size = Math.max(18, Math.floor((space - 8) / (rows.length * 1.3)))
     const cy = start + space / 2
     const leading = size * 1.3
     rect(left, cy - (leading * rows.length) / 2, 5, leading * rows.length, red, 2)
@@ -320,9 +341,10 @@ export async function poster(d, { format, night, priv, mask, challenge, aliases 
     return y + 8
   }
   const contentHeight = long ? full(false) : 0
-  const scale = long ? Math.min(1, 1980 / contentHeight) : 1
+  const footRoom = qrSize + 40
+  const scale = long ? Math.min(1, (2100 - footRoom) / contentHeight) : 1
   const height = long
-    ? Math.min(2100, Math.max(1200, Math.ceil(contentHeight * scale) + 112))
+    ? Math.min(2100, Math.max(1200, Math.ceil(contentHeight * scale) + footRoom))
     : tall
       ? 960
       : 720
@@ -338,7 +360,7 @@ export async function poster(d, { format, night, priv, mask, challenge, aliases 
     ctx.scale(1, scale)
     full(true)
     ctx.restore()
-    footer(height - 103)
+    footer(height - footRoom + 16)
   } else cover()
   return canvas
 }

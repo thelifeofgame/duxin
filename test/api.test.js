@@ -77,8 +77,14 @@ test('根路径和网关首页、详情、二审深链接都使用同一组资�
       )
     }
   }
-  const module = await fetch(root + '/poster.js')
-  assert.match(await module.text(), /from '\.\/qr\.mjs'/)
+  const posterText = await (await fetch(root + '/poster.js')).text()
+  assert.match(posterText, /from '\.\/qr\.mjs'/)
+  assert.match(posterText, /我也来测测/)
+  assert.match(posterText, /qrcode\(0, 'Q'\)/)
+  const shareText = await (await fetch(root + '/share.js')).text()
+  assert.match(shareText, /我也来测测：/)
+  assert.doesNotMatch(shareText, /附二维码/)
+  assert.match(await (await fetch(root + '/results.js')).text(), /我也来测测/)
   assert.equal((await fetch(root + '/qr.mjs')).status, 200)
   assert.equal((await fetch(root + '/visuals.js', { headers: { 'X-Forwarded-Prefix': '/duxin' } })).status, 200)
 })
@@ -107,7 +113,7 @@ test('v1.2.0 素材、分享模板和演示短句', async (t) => {
     assert.ok(text.length > 10)
     assert.equal(text.includes('{二审链接}'), i >= 6)
   })
-  const api = await setup(t, { DAILY_LIMIT: 10 })
+  const api = await setup(t, { DAILY_LIMIT: 10, MASTER_DAILY_LIMIT: 10 })
   for (const scene of ['crush', 'quarrel', 'blind_date', 'workplace']) {
     const c = await api('analyze', { scene, raw_text: '我：周末一起吃饭吗？\nTA：改天吧' })
     const v = c.step2_verdict
@@ -171,7 +177,7 @@ test('三组定稿 SSE、历史与吵架终审，示范不扣次', async (t) => 
   }
   assert.equal((await api('health')).remaining, 3)
 })
-test('输入边界、免费三次、错误码、正确兑换、超额下仍可试玩', async (t) => {
+test('输入边界、吃瓜三次、读心一次、二审不另占、超额下仍可试玩', async (t) => {
   const api = await setup(t)
   for (const b of [
     { ...run, raw_text: ' ' },
@@ -184,15 +190,52 @@ test('输入边界、免费三次、错误码、正确兑换、超额下仍可�
   const result = await api('analyze', run)
   await api('cases/' + result.case_id + '/appeal', { ...appeal, rebuttal_text: '不足' }, false, 400)
   await api('cases/' + result.case_id + '/appeal', appeal)
-  await api('analyze', run)
   await api('analyze', run, false, 429)
+  for (let i = 0; i < 3; i++) await api('analyze', { ...run, master: 'deepseek' })
+  await api('analyze', { ...run, master: 'deepseek' }, false, 429)
   await api('analyze', sample(examples[0]))
   await api('unlock', { code: '无效' }, false, 403)
   assert.equal((await api('unlock', { code: '加场试玩' })).unlocked, true)
   validate(await api('analyze', run))
 })
+test('每人分开计数，连点七次恢复，收款码可打开', async (t) => {
+  const base = await listen(t, application({}, null, 0))
+  const call = async (user, path, data, status = 200) => {
+    const response = await fetch(base + '/api/' + path, {
+      method: data ? 'POST' : 'GET',
+      headers: {
+        'X-Duxin-User': user,
+        ...(data ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: data ? JSON.stringify(data) : undefined,
+    })
+    assert.equal(response.status, status)
+    return response.json()
+  }
+  const one = 'a'.repeat(32)
+  const two = 'b'.repeat(32)
+  const first = await call(one, 'health')
+  assert.equal(first.tiers.sonnet.daily_limit, 1)
+  assert.equal(first.tiers.deepseek.daily_limit, 3)
+  const filed = await call(one, 'analyze', { ...run, master: 'sonnet' })
+  await call(one, 'analyze', { ...run, master: 'sonnet' }, 429)
+  await call(one, 'cases/' + filed.case_id + '/appeal', appeal)
+  assert.equal((await call(one, 'health')).tiers.sonnet.remaining, 0)
+  await call(two, 'analyze', { ...run, master: 'sonnet' })
+  assert.equal((await call(two, 'health')).tiers.deepseek.remaining, 3)
+  for (let i = 0; i < 6; i++) assert.equal((await call(one, 'quota/refresh', {})).reset, false)
+  const restored = await call(one, 'quota/refresh', {})
+  assert.equal(restored.reset, true)
+  assert.equal(restored.tiers.sonnet.remaining, 1)
+  assert.equal(restored.tiers.deepseek.remaining, 3)
+  await call(one, 'analyze', { ...run, master: 'sonnet' })
+  const image = await fetch(base + '/pay.jpg')
+  assert.equal(image.status, 200)
+  assert.equal(image.headers.get('content-type'), 'image/jpeg')
+  assert.ok((await image.arrayBuffer()).byteLength > 1000)
+})
 test('20 组素材、短证据与安全熔断', async (t) => {
-  const api = await setup(t, { DAILY_LIMIT: 30 })
+  const api = await setup(t, { DAILY_LIMIT: 30, MASTER_DAILY_LIMIT: 30 })
   const { cases } = JSON.parse(readFileSync('data/eval-and-demo-cases.json', 'utf8'))
   for (const x of cases) {
     const c = await api('analyze', { scene: x.scene, raw_text: x.raw_dialogue, my_side: x.my_side })
@@ -268,6 +311,7 @@ async function mock(t, outputs, models = { OPENAI_MODEL: 'local-text', VISION_MO
     OPENAI_BASE_URL: base + '/v1',
     DEEPSEEK_API_KEY: deepseekKey,
     DEEPSEEK_BASE_URL: base,
+    MASTER_DAILY_LIMIT: 30,
     ...models,
   })
   t.after(() => {
@@ -393,5 +437,5 @@ test('多图视觉先转录，再三步。无效概率只重试一次，失败�
   const err = await api('analyze', run, true)
   assert.equal(err.at(-1).data.code, 'LLM_RESPONSE')
   assert.equal(seen.length, 7)
-  assert.equal((await api('health')).remaining, 2)
+  assert.equal((await api('health')).tiers.sonnet.remaining, 29)
 })

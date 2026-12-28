@@ -130,18 +130,22 @@ export function showResult(c, final, go, share, invite) {
   $('page').innerHTML =
     header +
     (safe
-      ? `<section class="box stack"><h2>${esc(v.verdict_title)}</h2><p>${esc(safe)}</p>${v.safe_reply ? `<p>安全时可回复「${esc(v.safe_reply)}」</p>` : ''}</section>`
+      ? `<section class="box stack"><h2>${esc(v.verdict_title)}</h2><p>${esc(safe)}</p>${v.safe_reply ? `<p>安全时可回复「${esc(v.safe_reply)}」</p>` : ''}<button class="primary" id="tryToo">我也来测测</button></section>`
       : final
         ? finalCard(c)
         : firstCard(c)) +
     `<div class="stack" style="margin-top:16px"><button class="secondary" id="again">再看一段聊天 ↗</button>
     <div class="disclaimer">${c.is_demo ? (c.demo_case_id ? '试玩用的是示范内容。<br>' : '这是按关键词给出的演示结果，没调用模型。<br>') : ''}仅供娱乐互动 · 非正式法律或专业咨询意见</div></div>`
   $('back').onclick = $('again').onclick = () => go('/')
-  if (safe) return
+  if (safe) {
+    $('tryToo').onclick = () => go('/')
+    return
+  }
   $('fast').innerHTML =
-    `<div class="actions"><button class="primary red" id="studio">${icon('share')}${final ? '生成对比卡' : '生成分享图'}</button>
+    `<div class="actions"><button class="primary span" id="tryToo">我也来测测</button><button class="primary red" id="studio">${icon('share')}${final ? '生成对比卡' : '生成分享图'}</button>
     <button class="secondary" id="appeal">${final ? '回看一审' : c.appeal ? '查看二审' : '不服来辩 · 二审'}</button></div>
     <div class="between"><button id="copyCaption" class="tiny">${icon('copy', 14)}复制配文</button><small>小红书 / 抖音 / 朋友圈</small></div>`
+  $('tryToo').onclick = () => go('/')
   $('studio').onclick = () => share(c, final)
   $('copyCaption').onclick = () => share(c, final, true)
   $('appeal').onclick = () =>

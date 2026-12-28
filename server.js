@@ -13,6 +13,10 @@ const formats = {
   js: 'text/javascript',
   mjs: 'text/javascript',
   svg: 'image/svg+xml',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
 }
 const invalid = () => new Problem('INVALID_INPUT', '请检查场景、字数和图片数量，再试一次。')
 const isLive = (cfg) => Boolean(cfg.OPENAI_API_KEY || cfg.DEEPSEEK_API_KEY)
@@ -40,9 +44,15 @@ async function readBody(req) {
   }
 }
 
+function limitOf(value, fallback) {
+  if (value == null || value === '') return fallback
+  const n = Number(value)
+  if (!Number.isSafeInteger(n) || n < 0) throw Error('每日次数应为非负整数')
+  return n
+}
 function quota(cfg, path) {
-  const max = Number(cfg.DAILY_LIMIT || 3)
-  if (!Number.isSafeInteger(max) || max < 0) throw Error('DAILY_LIMIT 应为非负整数')
+  const melonMax = limitOf(cfg.DAILY_LIMIT, 3)
+  const masterMax = limitOf(cfg.MASTER_DAILY_LIMIT, 1)
   const code = cfg.UNLOCK_CODE || (!isLive(cfg) ? '加场试玩' : '')
   let usage = path && existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {}
   let unlocked = false
@@ -52,12 +62,22 @@ function quota(cfg, path) {
       renameSync(path + '.next', path)
     }
   }
-  function status() {
-    if (usage.day !== day()) {
-      usage = { day: day(), used: 0 }
+  const roll = () => {
+    if (usage.day !== day() || !usage.users) {
+      usage = { day: day(), users: {} }
       unlocked = false
     }
-    return { daily_limit: max, remaining: Math.max(0, max - usage.used), unlocked }
+  }
+  const row = (user) => {
+    roll()
+    if (!usage.users[user]) usage.users[user] = { deepseek: 0, sonnet: 0, taps: 0 }
+    return usage.users[user]
+  }
+  function status(user = 'anonymous') {
+    const item = row(user)
+    const deepseek = { daily_limit: melonMax, remaining: Math.max(0, melonMax - item.deepseek) }
+    const sonnet = { daily_limit: masterMax, remaining: Math.max(0, masterMax - item.sonnet) }
+    return { daily_limit: deepseek.daily_limit, remaining: deepseek.remaining, unlocked, tiers: { deepseek, sonnet } }
   }
   return {
     status,
@@ -67,20 +87,39 @@ function quota(cfg, path) {
       unlocked = true
       return status()
     },
-    reserve() {
-      const state = status()
+    reserve(user, master) {
+      const state = status(user)
       if (state.unlocked) return
-      if (!state.remaining)
-        throw new Problem('QUOTA_EXCEEDED', '今天的免费次数已用完，可输入兑换码，示范案仍然免费。', 429)
-      const record = usage
-      record.used++
+      const key = master === 'deepseek' ? 'deepseek' : 'sonnet'
+      if (!state.tiers[key].remaining)
+        throw new Problem('QUOTA_EXCEEDED', '今天的免费次数已用完。', 429)
+      const item = row(user)
+      item[key]++
       sync()
       return () => {
-        record.used--
+        item[key]--
         sync()
       }
     },
+    // 没有支付回传。同一用户把「我已付款」连点满 7 次，就清空他今天的次数。
+    refresh(user) {
+      const item = row(user)
+      item.taps = (item.taps || 0) + 1
+      let reset = false
+      if (item.taps >= 7) {
+        item.deepseek = 0
+        item.sonnet = 0
+        item.taps = 0
+        reset = true
+      }
+      sync()
+      return { ...status(user), reset }
+    },
   }
+}
+function userOf(req) {
+  const raw = req.headers['x-duxin-user']
+  return typeof raw === 'string' && /^[a-f0-9]{32}$/.test(raw) ? raw : 'anonymous'
 }
 
 export function application(cfg = {}, usageFile = null, delay = 870) {
@@ -129,7 +168,7 @@ export function application(cfg = {}, usageFile = null, delay = 870) {
                 : process.platform === 'darwin'
                   ? 'Apple Vision'
                   : null,
-            ...count.status(),
+            ...count.status(userOf(req)),
           })
         if (url === '/api/demo-cases') return json({ cases: examples, templates, stamps })
         if (first && !match[2]) return json(first)
@@ -138,20 +177,22 @@ export function application(cfg = {}, usageFile = null, delay = 870) {
         const root =
           file === 'qr.mjs'
             ? 'node_modules/qrcode-generator/dist/qrcode.mjs'
-            : /^[a-z-]+\.(css|js|svg|html)$/.test(file)
+            : /^[a-z-]+\.(css|js|svg|html|png|jpe?g|webp)$/.test(file)
               ? 'public/' + file
               : null
         if (root && existsSync(root)) {
           const bytes = file === 'index.html'
             ? indexPage(readFileSync(root, 'utf8'), req.headers['x-forwarded-prefix'] || cfg.BASE_PATH || '')
             : readFileSync(root)
-          res.writeHead(200, { 'Content-Type': formats[root.split('.').pop()] + '; charset=utf-8' })
+          const type = formats[root.split('.').pop()]
+          res.writeHead(200, { 'Content-Type': type + (type.startsWith('image/') ? '' : '; charset=utf-8') })
           return res.end(bytes)
         }
       }
-      if (req.method !== 'POST' || !(url === '/api/analyze' || url === '/api/unlock' || match?.[2]))
+      if (req.method !== 'POST' || !(url === '/api/analyze' || url === '/api/unlock' || url === '/api/quota/refresh' || match?.[2]))
         throw new Problem('NOT_FOUND', '没找到这段聊天。链接可能已过期，或服务重启过了。', 404)
       const body = await readBody(req)
+      if (url === '/api/quota/refresh') return json(count.refresh(userOf(req)))
       if (url === '/api/unlock') return json(count.unlock(body?.code))
       if (match?.[2] === 'skip') {
         active.get(id)?.abort()
@@ -167,7 +208,7 @@ export function application(cfg = {}, usageFile = null, delay = 870) {
         throw new Problem('MASTER_MISMATCH', '二审沿用一审的锐评师。', 409)
       const example = examples.find((x) => x.case_id === b.demo_case_id)
       if (b.demo_case_id && (!example || example.scene !== b.scene)) throw invalid()
-      if (!example && !first?.demo_case_id) refund = count.reserve()
+      if (!first && !example) refund = count.reserve(userOf(req), b.master)
       const meta = first ?? {
         case_id: 'c_' + randomUUID(),
         case_no: 'DX-' + day().slice(0, 4) + '-' + String(randomInt(10000)).padStart(4, '0'),

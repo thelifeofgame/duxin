@@ -1,4 +1,4 @@
-import { appealLink, casePath, $, icon, esc, modal, toast, copy, metric, tabs, onTabs, displayText } from './ui.js'
+import { appealLink, appPath, casePath, $, icon, esc, modal, toast, copy, metric, tabs, onTabs, displayText } from './ui.js'
 import { redact } from './dialogue.js'
 import { poster } from './poster.js'
 import { insights, stickerKey, replyLabels } from './visuals.js'
@@ -98,7 +98,13 @@ export function content(c, final, stamps) {
     reasoning: filter(a?.final_reasoning || v.judge_reasoning),
     headline: a ? filter(a.ruling_label) : covers[c.demo_case_id] || shortTitle(title, c.scene),
     link: appealLink(c),
+    open: location.origin + appPath(casePath(c.case_id, final ? 'appeal-result' : '')),
   }
+}
+function showCopy(id, text) {
+  $(id).innerHTML = esc(text)
+    .replace(/https?:\/\/[^\s<]+/g, (url) => `<a href="${url}" target="_blank" rel="noopener">${url}</a>`)
+    .replaceAll('\n', '<br>')
 }
 export function captionText(index, c, d, templates) {
   const vars = {
@@ -138,6 +144,8 @@ export function captionText(index, c, d, templates) {
     if (!text.includes('#二审反转')) text += '\n#二审反转'
     if (!text.includes('#读心裁判所')) text += ' #读心裁判所'
   }
+  const entry = d.open || d.link
+  if (entry && !/https?:\/\/\S+/.test(text)) text = text.replace(/[ \t\r\n]+$/u, '') + '\n\n我也来测测：\n' + entry
   return text
 }
 function captions(c, d, templates) {
@@ -164,7 +172,7 @@ function captions(c, d, templates) {
   if (d.final) groups.forEach((g) => g.unshift(11))
   const setText = () => {
     const t = captionText(Number($('template').value), c, d, templates)
-    $('caption').textContent = t
+    showCopy('caption', t)
     $('allCopy').onclick = () => copy(t)
     $('tagsCopy').onclick = () => copy(t.match(/#[^#\s]+/gu)?.join(' ') || '#读心裁判所 #关系复盘')
   }
@@ -193,7 +201,7 @@ export function invitation(c, options, go) {
   $('summon').onclick = () => studio(c, false, options, false, true)
   const update = (i) => {
     const t = captionText(i + 6, c, d, options.library.templates)
-    $('quote').textContent = t
+    showCopy('quote', t)
     $('sendCopy').onclick = () => copy(t)
   }
   update(0)
@@ -214,12 +222,11 @@ export function studio(c, final, options, only = false, challenge = false) {
         ? ''
         : `${challenge ? '' : tabs('formats', ['小红书 3:4', '抖音 9:16', '完整长图'], 0)}
     <div class="controls"><label><input type="checkbox" id="mask" checked>隐私脱敏</label>
-    <label><input type="checkbox" id="private">附二维码（私聊用）</label>
     <button id="skin" class="tiny"></button></div>
     <div class="preview"><img alt="分享图预览" id="preview"></div>
     <div class="between"><small id="specs"></small><small id="hint"></small></div>
     <button class="primary red" id="save">${icon('save')}保存高清 PNG</button>
-    <small id="press">点图放大，手机可长按保存。发布前请再检查隐私。</small>`
+    <small id="press">点图放大，手机可长按保存。二维码和配文链接打开的是同一份结果。</small>`
     }
     ${
       challenge
@@ -236,17 +243,18 @@ export function studio(c, final, options, only = false, challenge = false) {
     save = $('save')
   async function update() {
     const n = ++version
-    const priv = $('private').checked,
-      mask = $('mask').checked
+    const mask = $('mask').checked
+    const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
     $('skin').textContent = night ? '暗夜黑 ⇄' : '档案白 ⇄'
-    $('hint').textContent = priv ? '扫码可看脱敏聊天' : '社媒版 · 无外链'
+    $('hint').textContent = local
+      ? '这是本机链接，别人打不开。请用 duxin.onehtmlapp.com 再分享'
+      : '扫二维码，或点配文里的链接，都能打开'
     save.disabled = true
     img.removeAttribute('src')
     try {
       const canvas = await poster(d, {
         format: formats[selected],
         night,
-        priv,
         mask,
         challenge,
         aliases: options.aliases,
@@ -276,7 +284,6 @@ export function studio(c, final, options, only = false, challenge = false) {
       $('mask').checked = true
     update()
   }
-  $('private').onchange = update
   $('skin').onclick = () => {
     night = !night
     update()

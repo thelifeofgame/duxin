@@ -77,7 +77,9 @@ button {
     box-shadow 0.14s;
 }
 button:active,
-.file:active {
+.file:active,
+button.pressed,
+.file.pressed {
   transform: translate(2px, 2px);
   box-shadow: none !important;
 }
@@ -369,6 +371,11 @@ h3 small {
 .box {
   padding: 10px 12px;
   box-shadow: 2px 2px 0 #141413;
+}
+.box a {
+  color: var(--blue);
+  text-decoration: underline;
+  word-break: break-all;
 }
 #evidence {
   padding: 0;
@@ -869,6 +876,10 @@ mark {
 .actions button {
   font-size: 14px;
 }
+.actions .span {
+  grid-column: 1 / -1;
+  font-size: 16px;
+}
 #fast + .stack {
   margin-top: 14px;
 }
@@ -996,6 +1007,14 @@ body:has(dialog[open]) {
 .modalBody img {
   display: block;
   width: 100%;
+}
+#pay img {
+  max-height: 68dvh;
+  object-fit: contain;
+  border-radius: 12px;
+}
+#pay .primary {
+  min-height: 46px;
 }
 .hist {
   padding: 13px 0;
@@ -1161,6 +1180,9 @@ body:has(dialog[open]) {
   }
   .actions button {
     font-size: 12px;
+  }
+  .actions .span {
+    font-size: 15px;
   }
   .stamp {
     width: 87px;
