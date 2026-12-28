@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#F6F3EC" />
+    <title>读心裁判所 · 都市关系档案</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div id="shell">
+      <header id="mast">
+        <button id="home"><img src="/mark.svg" alt="" />读心裁判所</button>
+        <button id="mode">连接中</button>
+        <button id="archive" aria-label="最近看过" title="最近看过"></button>
+        <button id="theme" aria-label="切换主题" title="切换档案白 / 暗夜黑"></button>
+        <button id="width" aria-label="切换全宽" title="切换全宽 / 手机框"></button>
+      </header>
+      <main id="page" aria-live="polite"></main>
+    </div>
+    <dialog id="sheet"></dialog>
+    <div role="status" id="toast"></div>
+  </body>
+</html>

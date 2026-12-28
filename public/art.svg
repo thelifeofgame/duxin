@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 182 141">
+<defs>
+ <pattern id="dots" patternUnits="userSpaceOnUse" width="4" height="4"><circle cx="1.5" cy="1.5" r="1" fill="#151514"/></pattern>
+</defs>
+<g stroke="#141413" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+ <circle cx="101" cy="70" r="60" fill="url(#dots)" stroke="none"/>
+ <g transform="rotate(-13 81 50)">
+  <path fill="#141413" d="M48 74 29 86l6-23C5 23 69 2 113 24c32 17 14 62-65 50Z" transform="translate(3 5)"/>
+  <path fill="#fdfaf2" d="M48 74 29 86l6-23C5 23 69 2 113 24c32 17 14 62-65 50Z"/>
+  <g fill="#141413" stroke="none">
+   <ellipse cx="61" cy="45" rx="11" ry="18"/><ellipse cx="88" cy="45" rx="11" ry="18"/>
+   <g fill="#fff"><ellipse cx="57" cy="40" rx="4" ry="6"/><ellipse cx="84" cy="40" rx="4" ry="6"/></g>
+  </g>
+ </g>
+ <g transform="rotate(12 121 88)">
+  <path id="talk" d="M143 115 166 129l-7-24c28-41-30-61-72-39-32 17-17 61 56 49Z" fill="#141413" transform="translate(3 5)"/>
+  <path d="M143 115 166 129l-7-24c28-41-30-61-72-39-32 17-17 61 56 49Z" fill="#ed432e"/>
+  <path fill="#fff9eb" d="M84 88Q117 53 152 87Q122 120 84 88Z"/>
+  <circle cx="112" cy="86" r="15" fill="#141413"/>
+  <path fill="white" stroke="none" d="m107 74 2 8 8 2-8 2-2 8-2-8-8-2 8-2Z"/>
+  <path d="m100 69-4-5m20 1v-7m18 10 4-7"/>
+ </g>
+ <path fill="#cbf56c" d="m47 89 3 13 14 5-14 3-5 16-3-14-15-4 15-5Z"/>
+ <path fill="#faf6e8" d="m148 10 3 10 12 4-12 3-4 12-2-11-12-4 11-3Z"/>
+ <path d="m19 45-9-3m12-4-7-9m11 4-2-9" stroke="#e3402e" stroke-width="3"/>
+</g></svg>
